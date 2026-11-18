@@ -94,6 +94,7 @@ universal-hash = { version = "0.6.1", optional = true } # only pinned due to a c
 zeroize = "1.7"
 
 [dev-dependencies]
+rsa = { version = "0.10", features = ["hazmat"] }
 anyhow = "1.0.4"
 clap = { version = "4", features = ["derive"] }
 env_logger.workspace = true
