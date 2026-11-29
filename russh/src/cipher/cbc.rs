@@ -135,3 +135,62 @@ mod tests {
         bytes
     }
 }
+
+#[cfg(test)]
+mod sm4_cbc_tests {
+    use crate::cipher::{
+        CIPHERS, SM4_CBC,
+        block::{BlockStreamCipher, PacketLengthProbe},
+        cbc::CbcWrapper,
+    };
+    use crate::mac::{HMAC_SM3, MACS};
+    use cbc::cipher::KeyIvInit;
+
+    #[test]
+    fn openssl_vector_chunking_length_peek_and_mac_rejection() {
+        let key = hex_literal::hex!("0123456789abcdeffedcba9876543210");
+        let iv = hex_literal::hex!("000102030405060708090a0b0c0d0e0f");
+        let plain: Vec<u8> = (0..32).collect();
+        // Independent OpenSSL enc -sm4-cbc -nopad vector.
+        let expected = hex_literal::hex!("2677f46b09c122cc975533105bd4a22ad9ee98830e69745c9827f934a19621f8");
+        let mut encrypted = plain.clone();
+        let mut encryptor = CbcWrapper::<sm4::Sm4>::new((&key).into(), (&iv).into());
+        for chunk in encrypted.chunks_mut(16) {
+            encryptor.encrypt_data(chunk);
+        }
+        assert_eq!(encrypted, expected);
+        let mut decryptor = CbcWrapper::<sm4::Sm4>::new((&key).into(), (&iv).into());
+        let mut first: [u8; 16] = encrypted[..16].try_into().unwrap();
+        decryptor.decrypt_packet_length_block(&mut first);
+        assert_eq!(&first, &plain[..16]);
+        for chunk in encrypted.chunks_mut(16) {
+            decryptor.decrypt_data(chunk);
+        }
+        assert_eq!(encrypted, plain);
+        let cipher = CIPHERS[&SM4_CBC];
+        let mac = MACS[&HMAC_SM3];
+        let mut sealing = cipher.make_sealing_key(&key, &iv, &[7; 32], mac);
+        let mut opening = cipher.make_opening_key(&key, &iv, &[7; 32], mac);
+        for sequence in 0..4 {
+            let mut packet = vec![0u8; 32];
+            packet[..4].copy_from_slice(&28u32.to_be_bytes());
+            packet[4..].fill(sequence as u8);
+            let mut tag = [0u8; 32];
+            sealing.seal(sequence, &mut packet, &mut tag);
+            assert_eq!(
+                opening.decrypt_packet_length(sequence, &packet),
+                28u32.to_be_bytes()
+            );
+            packet.extend_from_slice(&tag);
+            if sequence == 3 {
+                *packet.last_mut().unwrap() ^= 1;
+                assert!(opening.open(sequence, &mut packet).is_err());
+            } else {
+                assert_eq!(
+                    opening.open(sequence, &mut packet).unwrap(),
+                    vec![sequence as u8; 28]
+                );
+            }
+        }
+    }
+}

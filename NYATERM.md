@@ -205,3 +205,13 @@ Follow-up parser regression: explicitly reject a wrong KEX message, an oversized
 or truncated string, and a valid point with trailing payload before deriving a
 secret. `cargo test -p russh --lib kex::sm2_kap` passed all three focused tests
 on Linux x86_64. This follow-up changes tests only.
+
+## 2026-11-29: explicit SM4-CBC transport
+
+Register `sm4-cbc` using the existing CBC packet adapter without changing default
+preferences. Linux x86_64: OpenSSL differential two-block vector, continuous
+packet processing, non-advancing length probe and MAC tampering test passed.
+All 252 library tests passed with the accompanying PKCS#8 patch. An independent
+OpenSSL-based openEuler fixture with an added CBC cipher entry passed reference
+and Rust SSH authentication, bulk traffic, rekey and SFTP. This modified peer is
+not evidence of unmodified vendor CBC dialect compatibility.
