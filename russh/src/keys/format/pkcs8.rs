@@ -43,12 +43,13 @@ pub fn decode_pkcs8(
 }
 
 fn pkcs8_pki_into_keypair_data(pki: PrivateKeyInfoRef<'_>) -> Result<KeypairData, Error> {
-    if pki.algorithm.oid == sec1::ALGORITHM_OID
-        && pki.algorithm.parameters_oid()? == sm2::Sm2::OID
+    if pki.algorithm.oid == sec1::ALGORITHM_OID && pki.algorithm.parameters_oid()? == sm2::Sm2::OID
     {
         let secret = sm2::SecretKey::try_from(pki)?;
         let scalar = zeroize::Zeroizing::new(<[u8; 32]>::from(secret.to_bytes()));
-        return Ok(KeypairData::Sm2(ssh_key::private::Sm2Keypair::from_bytes(&scalar)?));
+        return Ok(KeypairData::Sm2(ssh_key::private::Sm2Keypair::from_bytes(
+            &scalar,
+        )?));
     }
     // Temporary if {} due to multiple const_oid crate versions
     #[cfg(feature = "rsa")]
@@ -284,8 +285,8 @@ pub fn encode_pkcs8(key: &ssh_key::PrivateKey) -> Result<Vec<u8>, Error> {
 mod sm2_pkcs8_tests {
     use super::decode_pkcs8;
     use pkcs8::{EncodePrivateKey, PrivateKeyInfoRef};
-    use ssh_key::{Algorithm, Signature};
     use signature::{Signer, Verifier};
+    use ssh_key::{Algorithm, Signature};
 
     #[test]
     fn sm2_plain_and_encrypted_pkcs8_preserve_public_key_and_signatures() {
@@ -294,19 +295,30 @@ mod sm2_pkcs8_tests {
         let document = secret.to_pkcs8_der().unwrap();
         let plain = decode_pkcs8(document.as_bytes(), None).unwrap();
         assert_eq!(plain.algorithm(), Algorithm::Sm2);
+        let pem = document
+            .to_pem("PRIVATE KEY", pkcs8::LineEnding::LF)
+            .unwrap();
+        assert_eq!(
+            crate::keys::decode_secret_key(&pem, Some("unused saved passphrase"))
+                .unwrap()
+                .public_key(),
+            plain.public_key()
+        );
         let signature: Signature = plain.try_sign(b"SM2 PKCS8 import").unwrap();
         Verifier::verify(plain.public_key(), b"SM2 PKCS8 import", &signature).unwrap();
         assert!(Verifier::verify(plain.public_key(), b"altered", &signature).is_err());
         let info = PrivateKeyInfoRef::try_from(document.as_bytes()).unwrap();
-        let parameters = pkcs5::pbes2::Parameters::generate_pbkdf2_sha256_aes256cbc(
-            2048, &[7; 16], [8; 16],
-        ).unwrap();
-        let encrypted = info.encrypt_with_params(parameters, b"fixture passphrase").unwrap();
+        let parameters =
+            pkcs5::pbes2::Parameters::generate_pbkdf2_sha256_aes256cbc(2048, &[7; 16], [8; 16])
+                .unwrap();
+        let encrypted = info
+            .encrypt_with_params(parameters, b"fixture passphrase")
+            .unwrap();
         let imported = decode_pkcs8(encrypted.as_bytes(), Some(b"fixture passphrase")).unwrap();
         assert_eq!(imported.public_key(), plain.public_key());
         assert!(decode_pkcs8(encrypted.as_bytes(), Some(b"wrong passphrase")).is_err());
         assert!(decode_pkcs8(encrypted.as_bytes(), None).is_err());
-        assert!(decode_pkcs8(&document.as_bytes()[..document.as_bytes().len()-1], None).is_err());
+        assert!(decode_pkcs8(&document.as_bytes()[..document.as_bytes().len() - 1], None).is_err());
         let mut corrupt = zeroize::Zeroizing::new(document.as_bytes().to_vec());
         *corrupt.last_mut().unwrap() ^= 1;
         assert!(decode_pkcs8(&corrupt, None).is_err());
@@ -317,7 +329,10 @@ mod sm2_pkcs8_tests {
         let secret = sm2::SecretKey::from_slice(&[1; 32]).unwrap();
         let document = secret.to_pkcs8_der().unwrap();
         let mut invalid = zeroize::Zeroizing::new(document.as_bytes().to_vec());
-        let start = invalid.windows(32).position(|bytes| bytes == [1; 32]).unwrap();
+        let start = invalid
+            .windows(32)
+            .position(|bytes| bytes == [1; 32])
+            .unwrap();
         invalid[start..start + 32].fill(0);
         assert!(decode_pkcs8(&invalid, None).is_err());
     }

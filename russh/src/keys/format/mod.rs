@@ -100,9 +100,10 @@ pub fn decode_secret_key(secret: &str, password: Option<&str>) -> Result<Private
         #[cfg(feature = "rsa")]
         Some(Format::Rsa) => Ok(decode_rsa_pkcs1_der(&secret)?.into()),
         Some(Format::Pkcs5Encrypted(enc)) => decode_pkcs5(&secret, password, enc),
-        Some(Format::Pkcs8Encrypted) | Some(Format::Pkcs8) => {
+        Some(Format::Pkcs8Encrypted) => {
             self::pkcs8::decode_pkcs8(&secret, password.map(|x| x.as_bytes()))
         }
+        Some(Format::Pkcs8) => self::pkcs8::decode_pkcs8(&secret, None),
         None => Err(Error::CouldNotReadKey),
     }
 }
