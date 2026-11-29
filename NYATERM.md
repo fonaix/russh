@@ -215,3 +215,13 @@ All 252 library tests passed with the accompanying PKCS#8 patch. An independent
 OpenSSL-based openEuler fixture with an added CBC cipher entry passed reference
 and Rust SSH authentication, bulk traffic, rekey and SFTP. This modified peer is
 not evidence of unmodified vendor CBC dialect compatibility.
+
+## 2026-11-29: SM2 PKCS#8 import
+
+Recognize id-ecPublicKey with the SM2 curve OID and validate the scalar/public
+point with RustCrypto before converting to the existing SSH SM2 key. Enable
+SM2 PKCS#8 parsing; reuse existing PBES2 decryption. No new private-key cipher or
+SHA1 PBKDF2 feature is enabled. Linux x86_64: 252 library tests passed, including
+plain/encrypted key equality and signing, wrong passphrase, truncated DER,
+corrupted public point and zero scalar rejection. Independent OpenSSL-generated
+plain, AES128/256 + PBKDF2-SHA256 and scrypt + AES256 PEM/DER probes passed.
