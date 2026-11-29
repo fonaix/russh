@@ -407,3 +407,30 @@ mod tests {
         bytes
     }
 }
+
+#[cfg(test)]
+mod sm4_tests {
+    use crate::cipher::block::CtrWrapper;
+    use aes::cipher::{KeyIvInit, StreamCipher};
+    use ctr::Ctr128BE;
+
+    #[test]
+    fn sm4_ctr_standard_block_vector_and_chunk_continuity() {
+        let key = hex_literal::hex!("0123456789abcdeffedcba9876543210");
+        let mut stream = CtrWrapper::<Ctr128BE<sm4::Sm4>>::new((&key).into(), (&key).into());
+        let mut first = [0u8; 16];
+        stream.apply_keystream(&mut first);
+        assert_eq!(first, hex_literal::hex!("681edf34d206965e86b3e94f536e4246"));
+        let mut whole = vec![0x5a; 333];
+        let mut pieces = whole.clone();
+        let initial = CtrWrapper::<Ctr128BE<sm4::Sm4>>::new((&key).into(), (&key).into());
+        initial.clone().apply_keystream(&mut whole);
+        let mut chunked = initial.clone();
+        for part in pieces.chunks_mut(7) {
+            chunked.apply_keystream(part);
+        }
+        assert_eq!(whole, pieces);
+        initial.clone().apply_keystream(&mut pieces);
+        assert_eq!(pieces, vec![0x5a; 333]);
+    }
+}

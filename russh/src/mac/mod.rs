@@ -68,6 +68,10 @@ impl TryFrom<&str> for Name {
     }
 }
 
+/// `hmac-sm3` (explicit opt-in).
+pub const HMAC_SM3: Name = Name("hmac-sm3");
+static _HMAC_SM3: CryptoMacAlgorithm<Hmac<sm3::Sm3>, 32> = CryptoMacAlgorithm(PhantomData);
+
 /// `none`
 pub const NONE: Name = Name("none");
 /// `hmac-sha1`
@@ -84,8 +88,7 @@ pub const HMAC_SHA256_ETM: Name = Name("hmac-sha2-256-etm@openssh.com");
 pub const HMAC_SHA512_ETM: Name = Name("hmac-sha2-512-etm@openssh.com");
 
 pub(crate) static _NONE: NoMacAlgorithm = NoMacAlgorithm {};
-pub(crate) static _HMAC_SHA1: CryptoMacAlgorithm<Hmac<Sha1>, 20> =
-    CryptoMacAlgorithm(PhantomData);
+pub(crate) static _HMAC_SHA1: CryptoMacAlgorithm<Hmac<Sha1>, 20> = CryptoMacAlgorithm(PhantomData);
 pub(crate) static _HMAC_SHA256: CryptoMacAlgorithm<Hmac<Sha256>, 32> =
     CryptoMacAlgorithm(PhantomData);
 pub(crate) static _HMAC_SHA512: CryptoMacAlgorithm<Hmac<Sha512>, 64> =
@@ -99,6 +102,7 @@ pub(crate) static _HMAC_SHA512_ETM: CryptoEtmMacAlgorithm<Hmac<Sha512>, 64> =
 
 pub const ALL_MAC_ALGORITHMS: &[&Name] = &[
     &NONE,
+    &HMAC_SM3,
     &HMAC_SHA1,
     &HMAC_SHA256,
     &HMAC_SHA512,
@@ -110,6 +114,7 @@ pub const ALL_MAC_ALGORITHMS: &[&Name] = &[
 pub(crate) static MACS: LazyLock<HashMap<&'static Name, &(dyn MacAlgorithm + Send + Sync)>> =
     LazyLock::new(|| {
         let mut h: HashMap<&'static Name, &(dyn MacAlgorithm + Send + Sync)> = HashMap::new();
+        h.insert(&HMAC_SM3, &_HMAC_SM3);
         h.insert(&NONE, &_NONE);
         h.insert(&HMAC_SHA1, &_HMAC_SHA1);
         h.insert(&HMAC_SHA256, &_HMAC_SHA256);
@@ -120,3 +125,27 @@ pub(crate) static MACS: LazyLock<HashMap<&'static Name, &(dyn MacAlgorithm + Sen
         assert_eq!(h.len(), ALL_MAC_ALGORITHMS.len());
         h
     });
+
+#[cfg(test)]
+mod sm3_tests {
+    use crate::mac::{HMAC_SM3, MACS};
+
+    #[test]
+    fn hmac_sm3_matches_openssl_and_rejects_tampering() {
+        let key =
+            hex_literal::hex!("000102030405060708090a0b0c0d0e0f00000000000000000000000000000000");
+        let mac = MACS[&HMAC_SM3].make_mac(&key);
+        let payload = b"independent HMAC test";
+        let mut output = [0u8; 32];
+        mac.compute(1, payload, &mut output);
+        assert_eq!(
+            output,
+            hex_literal::hex!("a1ff58d8eb3a37d74f4ba3043985d08639a21a4de26731e0967c206928f28d40")
+        );
+        assert!(mac.verify(1, payload, &output));
+        assert!(!mac.verify(2, payload, &output));
+        assert!(!mac.verify(1, b"changed", &output));
+        output[0] ^= 1;
+        assert!(!mac.verify(1, payload, &output));
+    }
+}
