@@ -236,4 +236,33 @@ mod tests {
         assert!(exchange.compute_shared_secret(&[4; 65]).is_err());
         assert!(exchange.shared_secret_bytes().is_none());
     }
+
+    #[test]
+    fn server_rejects_wrong_message_truncated_point_and_trailing_payload() {
+        use crate::session::Exchange;
+        use ssh_encoding::Encode;
+        let key = SecretKey::from_slice(&[1; 32]).unwrap();
+        let public = key.public_key().to_sec1_point(false);
+        let mut valid = vec![crate::msg::KEX_ECDH_INIT];
+        public.as_bytes().encode(&mut valid).unwrap();
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        let mut wrong_message = valid.clone();
+        wrong_message[0] = crate::msg::KEX_ECDH_REPLY;
+        valid.pop();
+        for payload in [
+            vec![],
+            vec![30, 255, 255, 255, 255],
+            valid,
+            trailing,
+            wrong_message,
+        ] {
+            let mut kex = Sm2Kap {
+                local_secret: None,
+                shared: None,
+            };
+            assert!(kex.server_dh(&mut Exchange::default(), &payload).is_err());
+            assert!(kex.shared_secret_bytes().is_none());
+        }
+    }
 }

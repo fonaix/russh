@@ -200,3 +200,8 @@ that single callback for long-session validation, without disabling rekey.
 Windows/macOS, other GM profiles, SM2 certificates and external agents are not
 covered. Source fixture and reproducible build live in NyaTerm's
 scripts/test/ssh-gm (issue 1387).
+
+Follow-up parser regression: explicitly reject a wrong KEX message, an oversized
+or truncated string, and a valid point with trailing payload before deriving a
+secret. `cargo test -p russh --lib kex::sm2_kap` passed all three focused tests
+on Linux x86_64. This follow-up changes tests only.
