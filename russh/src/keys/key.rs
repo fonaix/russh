@@ -125,6 +125,7 @@ mod private_key_with_hash_alg {
 pub use private_key_with_hash_alg::PrivateKeyWithHashAlg;
 
 pub const ALL_KEY_TYPES: &[Algorithm] = &[
+    Algorithm::Sm2,
     #[cfg(feature = "key-dsa")]
     Algorithm::Dsa,
     #[cfg(feature = "key-ecdsa")]
