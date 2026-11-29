@@ -225,3 +225,10 @@ SHA1 PBKDF2 feature is enabled. Linux x86_64: 252 library tests passed, includin
 plain/encrypted key equality and signing, wrong passphrase, truncated DER,
 corrupted public point and zero scalar rejection. Independent OpenSSL-generated
 plain, AES128/256 + PBKDF2-SHA256 and scrypt + AES256 PEM/DER probes passed.
+
+PKCS#8 follow-up: a plaintext PEM container ignores an optional saved
+passphrase, matching the existing OpenSSH behavior. Without this distinction,
+replacing an encrypted key with a plaintext PKCS#8 key while retaining a saved
+passphrase caused an unnecessary decryption failure. The generated SM2 regression
+covers this case; both focused PKCS#8 tests pass on Linux x86_64. Library Clippy
+also passed for the extension implementation.
