@@ -116,6 +116,10 @@ pub const AES_128_GCM: Name = Name("aes128-gcm@openssh.com");
 pub const AES_256_GCM: Name = Name("aes256-gcm@openssh.com");
 /// `chacha20-poly1305@openssh.com`
 pub const CHACHA20_POLY1305: Name = Name("chacha20-poly1305@openssh.com");
+/// `sm4-ctr` (explicit opt-in).
+pub const SM4_CTR: Name = Name("sm4-ctr");
+static _SM4_CTR: SshBlockCipher<CtrWrapper<Ctr128BE<sm4::Sm4>>> = SshBlockCipher(PhantomData);
+
 /// `none`
 pub const NONE: Name = Name("none");
 
@@ -143,6 +147,7 @@ static _CHACHA20_POLY1305: SshChacha20Poly1305Cipher = SshChacha20Poly1305Cipher
 pub static ALL_CIPHERS: &[&Name] = &[
     &CLEAR,
     &NONE,
+    &SM4_CTR,
     #[cfg(feature = "cipher-3des")]
     &TRIPLE_DES_CBC,
     #[cfg(feature = "cipher-aes-ctr")]
@@ -168,6 +173,7 @@ pub(crate) static CIPHERS: LazyLock<HashMap<&'static Name, &(dyn Cipher + Send +
     LazyLock::new(|| {
         let mut h: HashMap<&'static Name, &(dyn Cipher + Send + Sync)> = HashMap::new();
         h.insert(&CLEAR, &_CLEAR);
+        h.insert(&SM4_CTR, &_SM4_CTR);
         h.insert(&NONE, &_CLEAR);
         #[cfg(feature = "cipher-3des")]
         h.insert(&TRIPLE_DES_CBC, &_3DES_CBC);

@@ -162,3 +162,15 @@ Validation is on Windows; native macOS/Linux checks are delegated to the
 branch workflow. Interactive GUI/file-drop and real-server authentication
 checks were not performed by this update. Their outcomes must not be inferred
 from scripted peers or compile checks.
+
+## 2026-11-29: explicit SM4-CTR and HMAC-SM3
+
+Register pure Rust `sm4-ctr` and `hmac-sm3` without changing Preferred defaults.
+Use the existing packet framing, sequence-bound constant-time MAC verification
+and CTR continuation machinery. No SM4-CBC or encrypt-then-MAC alias is added.
+
+Validation: SM4 standard block vector plus arbitrary chunk continuation and
+round trip; HMAC-SM3 independently generated OpenSSL vector including the SSH
+sequence number, altered sequence/message/tag rejection; real openEuler
+9.3p2-11.oe2403 password and key-authenticated exec. Linux x86_64 library suite
+(248 tests including KAP) and library Clippy passed.
