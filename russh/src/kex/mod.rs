@@ -22,6 +22,7 @@ mod hybrid_mlkem;
 #[cfg(feature = "sntrup")]
 mod hybrid_sntrup;
 mod none;
+mod sm2_kap;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::convert::TryFrom;
@@ -52,9 +53,9 @@ use ssh_key::{Certificate, PublicKey};
 
 use crate::cipher::CIPHERS;
 use crate::client::GexParams;
+use crate::keys::agent::AgentSessionBinding;
 use crate::mac::{self, MACS};
 use crate::session::{Exchange, NewKeys};
-use crate::keys::agent::AgentSessionBinding;
 use crate::{CryptoVec, Error, cipher};
 
 #[derive(Debug)]
@@ -142,6 +143,7 @@ pub(crate) enum KexProgress<T> {
 
 #[enum_dispatch(KexAlgorithmImplementor)]
 pub(crate) enum KexAlgorithm {
+    Sm2Kap(sm2_kap::Sm2Kap),
     DhGroupKexSha1(dh::DhGroupKex<Sha1>),
     DhGroupKexSha256(dh::DhGroupKex<Sha256>),
     DhGroupKexSha512(dh::DhGroupKex<Sha512>),
@@ -283,6 +285,10 @@ pub const ECDH_SHA2_NISTP256: Name = Name("ecdh-sha2-nistp256");
 pub const ECDH_SHA2_NISTP384: Name = Name("ecdh-sha2-nistp384");
 /// `ecdh-sha2-nistp521`
 pub const ECDH_SHA2_NISTP521: Name = Name("ecdh-sha2-nistp521");
+/// openEuler SM2 key agreement with SM3 (explicit opt-in).
+pub const SM2_SM3: Name = Name("sm2-sm3");
+const _SM2_SM3: sm2_kap::Sm2KapType = sm2_kap::Sm2KapType;
+
 /// `none`
 pub const NONE: Name = Name("none");
 /// `ext-info-c`
@@ -333,6 +339,7 @@ pub const ALL_KEX_ALGORITHMS: &[&Name] = &[
     &ECDH_SHA2_NISTP384,
     &ECDH_SHA2_NISTP521,
     &NONE,
+    &SM2_SM3,
 ];
 
 pub(crate) static KEXES: LazyLock<HashMap<&'static Name, &(dyn KexType + Send + Sync)>> =
@@ -357,6 +364,7 @@ pub(crate) static KEXES: LazyLock<HashMap<&'static Name, &(dyn KexType + Send + 
         h.insert(&ECDH_SHA2_NISTP256, &_ECDH_SHA2_NISTP256);
         h.insert(&ECDH_SHA2_NISTP384, &_ECDH_SHA2_NISTP384);
         h.insert(&ECDH_SHA2_NISTP521, &_ECDH_SHA2_NISTP521);
+        h.insert(&SM2_SM3, &_SM2_SM3);
         h.insert(&NONE, &_NONE);
         assert_eq!(ALL_KEX_ALGORITHMS.len(), h.len());
         h

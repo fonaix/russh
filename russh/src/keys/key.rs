@@ -123,6 +123,7 @@ mod private_key_with_hash_alg {
 pub use private_key_with_hash_alg::PrivateKeyWithHashAlg;
 
 pub const ALL_KEY_TYPES: &[Algorithm] = &[
+    Algorithm::Sm2,
     Algorithm::Dsa,
     Algorithm::Ecdsa {
         curve: EcdsaCurve::NistP256,

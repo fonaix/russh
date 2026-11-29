@@ -174,3 +174,29 @@ round trip; HMAC-SM3 independently generated OpenSSL vector including the SSH
 sequence number, altered sequence/message/tag rejection; real openEuler
 9.3p2-11.oe2403 password and key-authenticated exec. Linux x86_64 library suite
 (248 tests including KAP) and library Clippy passed.
+
+## 2026-11-29: openEuler SM2KAP and host keys
+
+Add `sm2-sm3` using openEuler's SM2KAP profile, with binary KAP identity
+`01 02 03 04 05 06 07 08` repeated twice. The same per-exchange key occupies
+both static and ephemeral positions. Keep client/server Z order, SM3 exchange
+hash/SSH key derivation and mpint framing. Reject invalid/uncompressed points
+and malformed init messages. Secrets use zeroizing storage. Default algorithm
+preferences remain unchanged. This is not ordinary SM2 ECDH or `ecgm-sm2-sm3`.
+
+Pin the ssh-key SM2 patch to `247bb1c34740be552e98482c9eb33c7191718125` at
+https://github.com/nyakang/ssh-key (branch `nyaterm`). Consumers must carry the
+same crates.io patch so all SSH key types resolve to that one source.
+
+Validation on Linux x86_64: 248 library tests and library Clippy; deterministic
+KAP differential vector from openEuler kexsm2.c; invalid point/state and role
+ordering tests; pure Rust client/server two-channel traffic across three
+explicit client rekeys. NyaTerm connects to real openEuler 9.3p2-11.oe2403 with
+password/plain/encrypted SM2 keys, rejects wrong password/host key, and executes
+1 MiB output plus terminal/shared connection traffic across server rekeys.
+The distribution's original sshd misses KEX_SM2_SM3 callback restoration in
+monitor.c and fails rekey itself (`unknown kex type 10`); the fixture restores
+that single callback for long-session validation, without disabling rekey.
+Windows/macOS, other GM profiles, SM2 certificates and external agents are not
+covered. Source fixture and reproducible build live in NyaTerm's
+scripts/test/ssh-gm (issue 1387).
