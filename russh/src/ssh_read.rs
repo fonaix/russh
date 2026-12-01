@@ -6,18 +6,21 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
 use crate::Error;
 
-const SSH_ID_BUF_SIZE: usize = 256;
+const SSH_ID_BUF_SIZE: usize = 8 * 1024;
 const SSH_ID_MAX_LINE_LEN: usize = 255;
 const SSH_ID_MAX_PRE_BANNER_LINES: usize = 20;
+const SSH_ID_MAX_PRE_BANNER_BYTES: usize = 64 * 1024;
 
 /// The buffer to read the identification string (first line in the
-/// protocol).  Not sensitive data — just protocol version exchange.
+/// protocol). Preliminary lines may contain sensitive proxy login URLs.
 struct ReadSshIdBuffer {
     pub buf: Box<[u8; SSH_ID_BUF_SIZE]>,
     pub total: usize,
     pub bytes_read: usize,
     pub sshid_len: usize,
     pub pre_banner_lines: usize,
+    pub pre_banner_bytes: usize,
+    scan_from: usize,
 }
 
 impl ReadSshIdBuffer {
@@ -33,23 +36,27 @@ impl ReadSshIdBuffer {
             bytes_read: 0,
             total: 0,
             pre_banner_lines: 0,
+            pre_banner_bytes: 0,
+            scan_from: 0,
         }
     }
 
-    fn line(&self) -> Option<(usize, usize)> {
-        if self.total < 2 {
-            return None;
-        }
-        #[allow(clippy::indexing_slicing)] // loop bounds keep i + 1 in range
-        for i in 0..self.total - 1 {
-            if self.buf[i] == b'\r' && self.buf[i + 1] == b'\n' {
-                return Some((i, i + 2));
-            }
-            if self.buf[i + 1] == b'\n' {
-                return Some((i + 1, i + 2));
-            }
-        }
-        None
+    #[allow(clippy::indexing_slicing)] // scan_from <= total <= buffer capacity
+    fn line(&mut self) -> Option<(usize, usize)> {
+        // Resume scanning after a partial read instead of rescanning long URLs.
+        let newline = self.buf[self.scan_from..self.total]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map(|offset| self.scan_from + offset);
+        self.scan_from = self.total;
+        newline.map(|end| {
+            let line_len = if end > 0 && self.buf[end - 1] == b'\r' {
+                end - 1
+            } else {
+                end
+            };
+            (line_len, end + 1)
+        })
     }
 
     fn discard_line(&mut self) {
@@ -57,12 +64,18 @@ impl ReadSshIdBuffer {
         self.buf.copy_within(self.bytes_read..self.total, 0);
         self.total = remaining;
         self.bytes_read = 0;
+        self.scan_from = 0;
     }
 }
 
 impl std::fmt::Debug for ReadSshIdBuffer {
     fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(fmt, "ReadSshId {:?}", self.id())
+        fmt.debug_struct("ReadSshId")
+            .field("buffered_bytes", &self.total)
+            .field("sshid_len", &self.sshid_len)
+            .field("pre_banner_lines", &self.pre_banner_lines)
+            .field("pre_banner_bytes", &self.pre_banner_bytes)
+            .finish()
     }
 }
 
@@ -148,75 +161,77 @@ impl<R: AsyncRead + Unpin> SshRead<R> {
         self.read_ssh_id_inner(false).await
     }
 
+    #[allow(clippy::indexing_slicing)] // total and line offsets are bounded by the fixed buffer
     async fn read_ssh_id_inner(&mut self, allow_pre_banner_lines: bool) -> Result<&[u8], Error> {
         let ssh_id = self.id.as_mut().ok_or(Error::Inconsistent)?;
         loop {
-            let i = if let Some((line_len, bytes_read)) = ssh_id.line() {
+            if let Some((line_len, bytes_read)) = ssh_id.line() {
                 ssh_id.bytes_read = bytes_read;
-                line_len
-            } else {
-                trace!("read_ssh_id: reading");
-
-                #[allow(clippy::indexing_slicing)] // length checked
-                let n = AsyncReadExt::read(&mut self.r, &mut ssh_id.buf[ssh_id.total..]).await?;
-                trace!("read {n:?}");
-
-                ssh_id.total += n;
-                #[allow(clippy::indexing_slicing)] // length checked
-                {
-                    trace!("{:?}", std::str::from_utf8(&ssh_id.buf[..ssh_id.total]));
-                }
-                if n == 0 {
-                    return Err(Error::Disconnect);
-                }
-
-                if let Some((line_len, bytes_read)) = ssh_id.line() {
-                    ssh_id.bytes_read = bytes_read;
-                    line_len
-                } else if ssh_id.total >= SSH_ID_MAX_LINE_LEN {
-                    return Err(Error::Version);
-                } else {
-                    trace!("bytes_read: {:?}", ssh_id.bytes_read);
-                    continue;
-                }
-            };
-
-            if ssh_id.bytes_read > 0 {
-                if ssh_id.bytes_read > SSH_ID_MAX_LINE_LEN {
-                    return Err(Error::Version);
-                }
-                // If we have a full line, handle it.
-                if i >= 8 {
-                    // Check if we have a valid SSH protocol identifier
-                    #[allow(clippy::indexing_slicing)]
-                    if let Ok(s) = std::str::from_utf8(&ssh_id.buf[..i])
-                        && (s.starts_with("SSH-1.99-") || s.starts_with("SSH-2.0-"))
+                let line = &ssh_id.buf[..line_len];
+                if line.starts_with(b"SSH-") {
+                    // RFC 4253's 255-byte limit applies to the identifier, not
+                    // to preliminary text printed by servers or proxy commands.
+                    if bytes_read > SSH_ID_MAX_LINE_LEN
+                        || std::str::from_utf8(line).is_err()
+                        || !(line.starts_with(b"SSH-2.0-") || line.starts_with(b"SSH-1.99-"))
                     {
-                        ssh_id.sshid_len = i;
-                        return Ok(ssh_id.id());
+                        return Err(Error::Version);
                     }
+                    ssh_id.sshid_len = line_len;
+                    return Ok(ssh_id.id());
                 }
                 if !allow_pre_banner_lines {
                     return Err(Error::Version);
                 }
                 ssh_id.pre_banner_lines += 1;
-                if ssh_id.pre_banner_lines > SSH_ID_MAX_PRE_BANNER_LINES {
+                ssh_id.pre_banner_bytes += bytes_read;
+                if ssh_id.pre_banner_lines > SSH_ID_MAX_PRE_BANNER_LINES
+                    || ssh_id.pre_banner_bytes > SSH_ID_MAX_PRE_BANNER_BYTES
+                {
                     return Err(Error::Version);
                 }
-                // Else, it is a "preliminary" (see
-                // https://tools.ietf.org/html/rfc4253#section-4.2),
-                // and we can discard it and read the next one.
                 ssh_id.discard_line();
+                continue;
             }
-            trace!("bytes_read: {:?}", ssh_id.bytes_read);
+
+            let buffered = &ssh_id.buf[..ssh_id.total];
+            let identifier = buffered.starts_with(b"SSH-");
+            let possible_identifier = identifier || b"SSH-".starts_with(buffered);
+            let line_limit = if identifier || !allow_pre_banner_lines {
+                SSH_ID_MAX_LINE_LEN
+            } else {
+                SSH_ID_BUF_SIZE
+            };
+            // A full unterminated line cannot become valid with another read.
+            // Check limits before reading; never poll an empty destination slice.
+            if ssh_id.total >= line_limit
+                || (!possible_identifier
+                    && (ssh_id.pre_banner_bytes + ssh_id.total >= SSH_ID_MAX_PRE_BANNER_BYTES
+                        || (ssh_id.total > 0
+                            && ssh_id.pre_banner_lines >= SSH_ID_MAX_PRE_BANNER_LINES)))
+            {
+                return Err(Error::Version);
+            }
+            let n = self.r.read(&mut ssh_id.buf[ssh_id.total..]).await?;
+            if n == 0 {
+                return Err(Error::Disconnect);
+            }
+            ssh_id.total += n;
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ReadSshIdBuffer, SSH_ID_BUF_SIZE, SSH_ID_MAX_LINE_LEN, SSH_ID_MAX_PRE_BANNER_BYTES,
+        SSH_ID_MAX_PRE_BANNER_LINES, SshRead,
+    };
+    use crate::Error;
     use std::iter;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
     #[tokio::test]
     async fn test_ssh_id_openssh() {
@@ -238,8 +253,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_ssh_id_too_long() {
-        let data = String::from_iter(iter::once("SSH-2.0-").chain(
-            iter::repeat("A").take(500)));
+        let data = String::from_iter(iter::once("SSH-2.0-").chain(iter::repeat("A").take(500)));
         let mut read = SshRead::new(data.as_bytes());
 
         let received = read.read_ssh_id().await;
@@ -359,5 +373,128 @@ mod tests {
 
         let received = read.read_ssh_id().await.unwrap();
         assert_eq!(received, b"SSH-2.0-OpenSSH_10.2");
+    }
+    struct Chunked<'a> {
+        bytes: &'a [u8],
+        size: usize,
+    }
+
+    impl AsyncRead for Chunked<'_> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            let count = self.size.min(buf.remaining()).min(self.bytes.len());
+            let (head, tail) = self.bytes.split_at(count);
+            buf.put_slice(head);
+            self.bytes = tail;
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    async fn assert_preamble_accepted(preamble: &str) {
+        let data = format!("{preamble}SSH-2.0-test\r\n\0\x01binary\r\nSSH-payload");
+        for size in [1, 2, 3, 4, 7, 255, 256, 8192] {
+            let mut read = SshRead::new(Chunked {
+                bytes: data.as_bytes(),
+                size,
+            });
+            assert_eq!(read.read_ssh_id().await.unwrap(), b"SSH-2.0-test");
+            let mut tail = Vec::new();
+            read.read_to_end(&mut tail).await.unwrap();
+            assert_eq!(tail, b"\0\x01binary\r\nSSH-payload");
+        }
+    }
+
+    #[tokio::test]
+    async fn preliminary_login_urls_and_empty_lines_preserve_binary_payload() {
+        for ending in ["\n", "\r\n"] {
+            let preamble = format!(
+                "{ending}Sign in: https://example.invalid/?state={}{ending}",
+                "x".repeat(4096)
+            );
+            assert_preamble_accepted(&preamble).await;
+            assert_preamble_accepted(&ending.repeat(SSH_ID_MAX_PRE_BANNER_LINES)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn preliminary_line_and_total_byte_limits_accept_exact_boundaries() {
+        let line = format!("{}\n", "x".repeat(SSH_ID_BUF_SIZE - 1));
+        assert_preamble_accepted(&line).await;
+        assert_preamble_accepted(&line.repeat(SSH_ID_MAX_PRE_BANNER_BYTES / SSH_ID_BUF_SIZE)).await;
+    }
+
+    #[tokio::test]
+    async fn preliminary_limits_reject_overflow_with_or_without_newline() {
+        let max_line = format!("{}\n", "x".repeat(SSH_ID_BUF_SIZE - 1));
+        for preamble in [
+            format!("{}\n", "x".repeat(SSH_ID_BUF_SIZE)),
+            "x".repeat(SSH_ID_BUF_SIZE),
+            format!("{}\n", max_line.repeat(8)),
+            format!("{}x", max_line.repeat(8)),
+            "\n".repeat(SSH_ID_MAX_PRE_BANNER_LINES + 1),
+        ] {
+            for size in [1, 8192] {
+                let mut read = SshRead::new(Chunked {
+                    bytes: preamble.as_bytes(),
+                    size,
+                });
+                assert!(matches!(read.read_ssh_id().await, Err(Error::Version)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn malformed_ssh_identifier_cannot_be_hidden_by_a_later_valid_one() {
+        for invalid in ["SSH-", "SSH-1.5-old", "SSH-3.0-future", "SSH-2.0"] {
+            let data = format!("{invalid}\r\nSSH-2.0-test\r\n");
+            let mut read = SshRead::new(data.as_bytes());
+            assert!(matches!(read.read_ssh_id().await, Err(Error::Version)));
+        }
+    }
+
+    #[tokio::test]
+    async fn fragmented_identifier_limits_and_legacy_version_are_preserved() {
+        for size in [1, 255, 8192] {
+            for length in [255, 256] {
+                let data = format!("SSH-2.0-{}\r\n", "x".repeat(length - 10));
+                let mut read = SshRead::new(Chunked {
+                    bytes: data.as_bytes(),
+                    size,
+                });
+                assert_eq!(read.read_ssh_id().await.is_ok(), length == 255);
+            }
+            let mut read = SshRead::new(Chunked {
+                bytes: b"SSH-1.99-test\r\n",
+                size,
+            });
+            assert_eq!(read.read_ssh_id().await.unwrap(), b"SSH-1.99-test");
+        }
+    }
+
+    #[tokio::test]
+    async fn incomplete_preliminary_text_reports_eof_and_server_rejects_empty_lines() {
+        for data in ["https://example.invalid/login", "notice\nSSH-2.0-test"] {
+            let mut read = SshRead::new(data.as_bytes());
+            assert!(matches!(read.read_ssh_id().await, Err(Error::Disconnect)));
+        }
+        for data in ["\nSSH-2.0-test\r\n", "\r\nSSH-2.0-test\r\n"] {
+            let mut read = SshRead::new(data.as_bytes());
+            assert!(matches!(
+                read.read_client_ssh_id().await,
+                Err(Error::Version)
+            ));
+        }
+    }
+
+    #[test]
+    fn identification_debug_does_not_expose_buffer_contents() {
+        let mut buffer = ReadSshIdBuffer::new();
+        buffer.buf[..6].copy_from_slice(b"secret");
+        buffer.total = 6;
+        buffer.sshid_len = 6;
+        assert!(!format!("{buffer:?}").contains("secret"));
     }
 }
