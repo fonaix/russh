@@ -1,5 +1,26 @@
 # NyaTerm fork notes
 
+## 2026-12-01 ProxyCommand login preambles (#1417)
+
+- Base fork revision: `34b35b8f888ac40db648248caabe4d20fad4fdef` (upstream base unchanged).
+- Keep RFC 4253's 255-byte SSH identifier limit separate from preliminary
+  server/proxy text: allow 8 KiB per preliminary line, 64 KiB in total, and
+  at most 20 lines, including line endings. Memory remains bounded.
+- Recognize LF-only empty lines and fragmented CRLF correctly, preserve bytes
+  read beyond the identifier, and reject malformed `SSH-` identifiers instead
+  of skipping them. Server-side client identification still forbids preambles.
+- Remove raw preliminary text from trace and Debug output: browser login URLs
+  may carry credentials. This fixes long ossh sign-in URLs failing before the
+  SSH handshake in nyakang/nyaterm#1417; it adds no public API.
+
+Validation: Linux x86_64, Rust 1.99.1: `cargo test -p russh --lib --offline`
+(259 passed); signer-failure, pre-auth keepalive and window-adjust integration
+suites (6 passed); `cargo clippy -p russh --lib --offline` (existing warnings
+only); workspace formatting check and direct `ssh_read.rs` formatting check.
+New cases cover URL/line/total/count boundaries, bytewise reads, empty lines,
+EOF, invalid identifiers, unchanged server rejection and binary tail preservation.
+Actual ossh browser login on macOS has not been exercised.
+
 ## Upstream synchronization (2026-11-25)
 
 - Upstream base: `ba6e2c165ccc71761004560cbd590d64db09b25d` (Eugeny/russh, main).
