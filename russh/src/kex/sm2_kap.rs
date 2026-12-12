@@ -126,12 +126,12 @@ impl KexAlgorithmImplementor for Sm2Kap {
     }
 
     fn server_dh(&mut self, exchange: &mut Exchange, payload: &[u8]) -> Result<(), Error> {
-        let mut reader = payload;
+        let mut reader = ssh_encoding::Decoder::new(payload)?;
         if u8::decode(&mut reader)? != msg::KEX_ECDH_INIT {
             return Err(Error::KexInit);
         }
         let remote = Vec::<u8>::decode(&mut reader)?;
-        if !reader.is_empty() {
+        if reader.remaining_len() != 0 {
             return Err(Error::KexInit);
         }
         let secret = SecretKey::generate_from_rng(&mut rand::rng());

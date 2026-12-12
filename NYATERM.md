@@ -1,5 +1,21 @@
 # NyaTerm fork notes
 
+## Upstream synchronization (2026-12-13)
+
+Branch: `nyaterm`. Base: `Eugeny/russh@047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d`.
+Previous tip `c61abddc0a1127aa7b71e30eee0bf77262353e9f` retained at `backup/nyaterm-20261213`.
+
+Update to russh 0.66.1, use ssh-encoding 0.4 and published ssh-key 0.7.0
+with the NyaTerm SM2 patch at 7d6fba6714fe8ad6e0109d5843a79fbd80b5b467.
+Use the bounded Decoder for SM2KAP and require the whole packet to be consumed.
+Retain negotiated signature checks before optional legacy RSA verification,
+the opt-in GM algorithms, keepalive mode and bounded login preambles.
+
+Linux x86_64, Rust 1.100.1: cargo test -p russh --lib --features des,dsa
+passed (259 tests) with both the local and published ssh-key patch.
+
+## Previous notes
+
 ## 2026-12-01 ProxyCommand login preambles (#1417)
 
 - Base fork revision: `34b35b8f888ac40db648248caabe4d20fad4fdef` (upstream base unchanged).
