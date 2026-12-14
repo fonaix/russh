@@ -1,5 +1,29 @@
 # NyaTerm fork notes
 
+## 2026-12-14 short RSA host-key verification (PR #2)
+
+The upstream feature rename left the verifier and its tests behind the old
+`rsa` alias. Gate both on `key-rsa` and use the unsigned `Mpint` API from
+ssh-encoding 0.4. Only explicitly opted-in connections retry verification
+for 512–1023-bit RSA host keys after the standard verifier rejects them.
+
+Enable `dep:sha1` directly in `key-rsa` for the local `ssh-rsa` verifier.
+The separate `hash-sha1` feature remains optional. The pinned `ssh-key/rsa`
+already enables PKCS#1 v1.5.
+
+Validated on Linux x86_64 with Rust 1.91.0. All 269 tests passed with
+`cargo test --locked -p russh --lib --features des,dsa`, including all ten
+short RSA tests. The following build also passed without `hash-sha1`.
+
+```sh
+cargo check --locked -p russh --lib --no-default-features \
+    --features ring,cipher-aes-cbc,cipher-aes-ctr,key-ecdsa,key-rsa
+```
+
+The branch workflow now checks that build and requires the explicit
+opt-in test to pass in the default library suite. All 267 default tests
+and `cargo fmt --all -- --check` passed locally.
+
 ## Upstream synchronization (2026-12-13)
 
 Branch: `nyaterm`. Base: `Eugeny/russh@047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d`.

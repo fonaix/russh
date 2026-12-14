@@ -58,12 +58,12 @@ fn verify_host_key_signature(key: &PublicKey, hash: &[u8], signature: &Signature
 /// DigestInfo and the signature comparison are unchanged; only the modulus
 /// size floor is relaxed. Anything that fails verification still fails.
 fn verify_short_rsa_host_key(key: &PublicKey, hash: &[u8], signature: &Signature) -> bool {
-    #[cfg(not(feature = "rsa"))]
+    #[cfg(not(feature = "key-rsa"))]
     {
         let _ = (key, hash, signature);
         false
     }
-    #[cfg(feature = "rsa")]
+    #[cfg(feature = "key-rsa")]
     {
         use rsa::pkcs1v15;
         use ssh_encoding::Uint;
@@ -77,9 +77,8 @@ fn verify_short_rsa_host_key(key: &PublicKey, hash: &[u8], signature: &Signature
         let Algorithm::Rsa { hash: hash_algorithm } = signature.algorithm() else {
             return false;
         };
-        let (Ok(n), Ok(e)) = (Uint::try_from(rsa_key.n()), Uint::try_from(rsa_key.e())) else {
-            return false;
-        };
+        let n = Uint::from(rsa_key.n());
+        let e = Uint::from(rsa_key.e());
         // Keys at or above the default floor already went through `ssh-key`;
         // reaching this function means that path rejected them, so only the
         // sub-1024 range is retried here.
@@ -661,7 +660,7 @@ mod negotiated_host_key_algorithm_tests {
 /// Covers the sub-1024-bit RSA host-key fallback (`verify_short_rsa_host_key`).
 ///
 /// Keys are generated in memory for tests; no real device credentials are used.
-#[cfg(all(test, feature = "rsa"))]
+#[cfg(all(test, feature = "key-rsa"))]
 mod short_rsa_host_key_tests {
     use rsa::traits::PublicKeyParts as _;
     use rsa::pkcs1v15::Pkcs1v15Sign;
@@ -685,15 +684,15 @@ mod short_rsa_host_key_tests {
 
     fn matching_public(private: &rsa::PrivateKey) -> PublicKey {
         PublicKey::new(KeyData::Rsa(RsaPublicKey::new(
-            Mpint::from_positive_bytes(&private.e().to_be_bytes()),
-            Mpint::from_positive_bytes(&private.n().to_be_bytes()),
+            Mpint::from_bytes(&private.e().to_be_bytes()).unwrap(),
+            Mpint::from_bytes(&private.n().to_be_bytes()).unwrap(),
         ).unwrap()), "")
     }
 
     fn public_key(n: &str) -> PublicKey {
         let rsa = RsaPublicKey::new(
-            Mpint::from_positive_bytes(&bytes(E)),
-            Mpint::from_positive_bytes(&bytes(n)),
+            Mpint::from_bytes(&bytes(E)).unwrap(),
+            Mpint::from_bytes(&bytes(n)).unwrap(),
         )
         .unwrap();
         PublicKey::new(KeyData::Rsa(rsa), "")

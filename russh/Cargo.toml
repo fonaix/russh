@@ -178,8 +178,9 @@ key-ecdsa = [
     "ssh-key/p521",
 ]
 key-mldsa = ["ssh-key/mldsa44-ed25519", "ssh-key/mldsa87-p384"]
-# `ssh-key/sha1` for `ssh-rsa` signatures.
+# Both ssh-key and the short RSA host-key verifier use SHA-1 for `ssh-rsa`.
 key-rsa = [
+    "dep:sha1",
     "dep:rsa",
     "dep:pkcs1",
     "dep:crypto-bigint",
