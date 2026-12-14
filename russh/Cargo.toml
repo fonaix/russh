@@ -181,10 +181,8 @@ key-mldsa = ["ssh-key/mldsa44-ed25519", "ssh-key/mldsa87-p384"]
 # `ssh-key/sha1` for `ssh-rsa` signatures.
 key-rsa = [
     "dep:rsa",
-    "rsa/pkcs1v15",
     "dep:pkcs1",
     "dep:crypto-bigint",
-    "dep:sha1",
     "ssh-key/rsa",
     "ssh-key/sha1",
 ]
