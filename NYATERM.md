@@ -20,6 +20,10 @@ cargo check --locked -p russh --lib --no-default-features \
     --features ring,cipher-aes-cbc,cipher-aes-ctr,key-ecdsa,key-rsa
 ```
 
+The branch workflow now checks that build and requires the explicit
+opt-in test to pass in the default library suite. All 267 default tests
+and `cargo fmt --all -- --check` passed locally.
+
 ## Upstream synchronization (2026-12-13)
 
 Branch: `nyaterm`. Base: `Eugeny/russh@047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d`.
